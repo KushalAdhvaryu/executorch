@@ -19,11 +19,11 @@ class ArmMemoryAllocator : public executorch::runtime::MemoryAllocator {
   void* allocate(size_t size, size_t alignment = kDefaultAlignment) override;
 
   // Returns the used size of the allocator's memory buffer.
-  size_t used_size() const;
+  size_t used_size() const override;
 
   // Returns the free size of the allocator's memory buffer.
-  size_t free_size() const;
-  void reset();
+  size_t free_size() const override;
+  void reset() override;
 
  private:
   size_t used_;
