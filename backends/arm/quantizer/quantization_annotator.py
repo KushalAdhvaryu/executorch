@@ -630,6 +630,17 @@ _transpose_dimname = getattr(torch.ops.aten.transpose, "Dimname", None)
 if _transpose_dimname is not None:
     _one_to_one_shared_input_qspec.add(_transpose_dimname)
 
+# moveaxis/movedim are pure layout permutes (aliases of each other). Like
+# transpose/permute they must share the input qspec; otherwise they are left in
+# float and rejected by the Ethos-U55 permute support check (which only delegates
+# int8/int16/int32), stranding them on the host and fragmenting the partition
+# (e.g. a model using torch.moveaxis would not lower into a single delegate).
+for _layout_op_name in ("moveaxis", "movedim"):
+    _layout_op = getattr(torch.ops.aten, _layout_op_name, None)
+    _layout_overload = getattr(_layout_op, "int", None) if _layout_op else None
+    if _layout_overload is not None:
+        _one_to_one_shared_input_qspec.add(_layout_overload)
+
 _one_to_one_shared_input_or_input_act_qspec: set[OpOverload] = {
     torch.ops.aten.alias.default,
     torch.ops.aten.clone.default,
