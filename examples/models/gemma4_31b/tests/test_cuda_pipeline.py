@@ -246,13 +246,14 @@ class TestGgufCudaPipeline(unittest.TestCase):
 
     def test_load_converts_weights(self):
         """GGUF -> CUDA: Q4_K -> CudaCoalescedInt4Tensor, Q6_K -> CudaDp4aPlanarInt6Tensor,
-        embedding bf16."""
+        embedding int8 (gatherable)."""
         from executorch.backends.cuda.coalesced_int4_tensor import (
             CudaCoalescedInt4Tensor,
         )
         from executorch.backends.cuda.dp4a_planar_int6_tensor import (
             CudaDp4aPlanarInt6Tensor,
         )
+        from torchao.quantization import IntxUnpackedToInt8Tensor
 
         with tempfile.TemporaryDirectory() as tmp:
             model, _ = self._load(tmp)
@@ -263,11 +264,13 @@ class TestGgufCudaPipeline(unittest.TestCase):
         self.assertIsInstance(
             model.layers[0].mlp.down_proj.weight.data, CudaDp4aPlanarInt6Tensor
         )
-        # Tied lm_head is repacked to int6 by pack_cuda (it keeps quantization,
-        # unlike the token embedding which is dequantized for the gather).
+        # Tied lm_head keeps a packed int6 matmul weight.
         self.assertIsInstance(model.lm_head.weight.data, CudaDp4aPlanarInt6Tensor)
-        # Token embedding is dequantized to bf16 (Int4/packed-int6 can't gather).
-        self.assertEqual(model.embed_tokens.weight.dtype, torch.bfloat16)
+        # Token embedding is decoded to a gatherable int8 tensor (not bf16): the
+        # Q6_K decode is lossless and shared with lm_head. Keeping it int8 (vs
+        # bf16) avoids a ~5.6 GB fp32 dequant transient and ~1.4 GB resident at
+        # export time.
+        self.assertIsInstance(model.embed_tokens.weight.data, IntxUnpackedToInt8Tensor)
 
     def test_generate(self):
         """GGUF -> CUDA -> eager generate produces valid tokens (inference.py)."""
